@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 const state=vi.hoisted(()=>({data:null as unknown,popular:null as unknown,error:"",loading:false,stale:false,paths:[] as Array<string|null>,user:{id:"synthetic-author",is_admin:false},reload:vi.fn()}));
-vi.mock("./community",async()=>({...await vi.importActual<typeof import("./community")>("./community"),useCommunityResource:(path:string|null)=>{state.paths.push(path);return {data:path?.includes("/comments?")?[]:state.data,error:state.error,loading:state.loading,stale:state.stale,reload:state.reload};}}));
+vi.mock("./community",async()=>({...await vi.importActual<typeof import("./community")>("./community"),useCommunityResource:(path:string|null)=>{state.paths.push(path);return {data:path===null?null:path.includes("/comments?")?[]:state.data,error:state.error,loading:state.loading,stale:state.stale,reload:state.reload};}}));
 vi.mock("./shared",async()=>({...await vi.importActual<typeof import("./shared")>("./shared"),useAuth:()=>({user:state.user,requireLogin:()=>true})}));
 vi.mock("./release-data",async()=>({...await vi.importActual<typeof import("./release-data")>("./release-data"),usePublicResource:()=>({data:state.popular,error:state.error,loading:state.loading,reload:state.reload})}));
 vi.mock("./measurement",()=>({useExposure:()=>({ref:{current:null},click:vi.fn()})}));

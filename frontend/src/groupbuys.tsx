@@ -286,10 +286,28 @@ function GroupbuyCategories({ params, mine }: { params: URLSearchParams; mine: b
   );
 }
 
-function CompareGroupbuys({items}:{items:Groupbuy[]}) {
+export async function loadComparisonOffers(path: string, readPage = readPublic<GroupbuyList>): Promise<Groupbuy[]> {
+  const [endpoint, query] = path.split("?");
+  const params = new URLSearchParams(query);
+  const offers = new Map<string, Groupbuy>();
+  let offset = 0;
+  while (true) {
+    params.set("offset", String(offset));
+    const page = await readPage(endpoint + "?" + params);
+    const previous = offers.size;
+    for (const item of page.items) offers.set(item.id, item);
+    if (!page.has_more) break;
+    if (!page.items.length || previous === offers.size) throw new Error("공구 목록이 변경됐어요. 다시 불러와 주세요.");
+    offset += page.items.length;
+  }
+  return [...offers.values()].filter(item => item.status === "active" && !item.is_demo);
+}
+
+function CompareGroupbuys({query, identity}:{query:string; identity:string}) {
+ const [open,setOpen]=useState(false);
  const [ids,setIds]=useState<[string,string]>(["",""]);
- const offers=items.filter(item=>item.status==="active"&&!item.is_demo);
- if(offers.length<2)return null;
+ const result=useCommunityResource<Groupbuy[]>(open ? "/release/groupbuys?"+query : null,identity,loadComparisonOffers);
+ const offers=result.data ?? [];
  const selected=ids.map(id=>offers.find(item=>item.id===id));
  const rows=[
   ["판매처",(item:Groupbuy)=>item.seller_name],
@@ -299,8 +317,10 @@ function CompareGroupbuys({items}:{items:Groupbuy[]}) {
   ["기본 배송비 포함",(item:Groupbuy)=>{const total=baseDeliveryTotal(item);return total==null?null:money(total);}],
   ["마감",deadlineLabel],
  ] as const;
- return <details className="groupbuy-comparison"><summary>공구 두 개 비교하기</summary>
-  <p>현재 목록에서 비교할 공구를 골라 주세요.</p>
+ return <details className="groupbuy-comparison" onToggle={event=>setOpen(event.currentTarget.open)}><summary>공구 두 개 비교하기</summary>
+  <ListFeedback {...result} retry={result.reload}/>
+  {open && !result.loading && !result.error && (offers.length < 2 ? <p>이 조건에서 비교할 진행 중 공구가 두 개 미만입니다.</p> : <>
+  <p>검색 결과 전체에서 공구 두 개를 고르세요.</p>
   <div className="compare-selectors">{[0,1].map(index=><label key={index}>공구 {index+1}
    <select value={selected[index]?.id||""} onChange={event=>{const value=event.target.value;setIds(old=>index===0?[value,old[1]]:[old[0],value]);}}>
     <option value="">선택하세요</option>{offers.filter(item=>item.id!==selected[1-index]?.id).map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
@@ -314,6 +334,7 @@ function CompareGroupbuys({items}:{items:Groupbuy[]}) {
      return <tr key={label}><th scope="row">{label}</th>{values.map((value, i) =>
        <td key={selected[i]!.id}>{value ?? "미확인"}</td>)}</tr>;
    })}</tbody></table>}
+ </>)}
  </details>;
 }
 
@@ -322,9 +343,11 @@ export function GroupbuyFeed({mine=false}:{mine?:boolean}){
  const [draft,setDraft]=useState(fromUrl);const applied=JSON.stringify([params.get("q"),params.get("category"),params.get("status"),params.get("sort"),mine]);useEffect(()=>setDraft(fromUrl()),[applied]);
  const result=useCommunityResource<GroupbuyList>("/release/groupbuys"+(mine?"/mine":"")+"?"+groupbuyListQuery(params,mine),user?.id||"guest",loadGroupbuyFeed);const page=pageNumber(params.get("page"));
  const navigation=useGroupbuyPageNavigation(page,result.data?.total,!!result.data&&!result.loading&&!result.stale&&!result.error);
+ const compareParams=new URLSearchParams(groupbuyListQuery(params));
+ compareParams.set("status","active");compareParams.set("limit","100");compareParams.delete("offset");
  return <section className="groupbuy-feed"><header className="groupbuy-heading"><div><h1>{mine?"내가 공유한 공구":"공구 찾기"}</h1><Link className="button" to="/groupbuys/new">공구 정보 공유</Link></div></header><nav className="actions home-navigation" aria-label="공구와 육아템 탐색"><Link to="/demands">커뮤니티 게시판</Link><Link to="/demands?post_type=question">질문·답변</Link><Link to="/offers">육아템 정보</Link>{mine?<Link to="/">전체 공구</Link>:<Link to="/my/groupbuys">내 공구</Link>}</nav><GroupbuyCategories params={params} mine={mine}/>
   <h2 className="feed-list-heading">{mine?"내 공구 목록":"공구 목록"}</h2><form className="groupbuy-filters" aria-label="공구 검색 조건" onSubmit={event=>{event.preventDefault();setParams({...draft,page:"0"});}}><div className="groupbuy-search-primary"><Field label="공구 검색" name="q" autoComplete="off" type="search" maxLength={100} value={draft.q} onChange={event=>setDraft({...draft,q:event.target.value})}/><button>검색 적용</button></div><details className="groupbuy-advanced"><summary>상세 조건 <span>{(params.get("status")||(mine?"all":"active"))==="active"?"진행 중":params.get("status")==="ended"?"종료":"전체"} · {params.get("category")||"전체 분야"} · {params.get("sort")==="recent"?"최근 공유순":"마감 임박순"}</span></summary><div className="groupbuy-advanced-fields"><label className="field"><span>카테고리</span><select value={draft.category} onChange={event=>setDraft({...draft,category:event.target.value})}><option value="">전체 분야</option>{categories.map(category=><option key={category}>{category}</option>)}</select></label><label className="field"><span>공구 상태</span><select value={draft.status} onChange={event=>setDraft({...draft,status:event.target.value})}><option value="active">진행 중</option><option value="ended">종료</option><option value="all">전체</option></select></label><label className="field"><span>정렬</span><select value={draft.sort} onChange={event=>setDraft({...draft,sort:event.target.value})}><option value="ending">마감 임박순</option><option value="recent">최근 공유순</option></select></label><div className="actions"><button>상세 조건 적용</button><button type="button" className="secondary" onClick={()=>{setParams({});setDraft({q:"",category:"",status:mine?"all":"active",sort:"ending"});}}>초기화</button></div></div></details></form>
-  <ListFeedback {...result} retry={result.reload}/>{result.data&&<>{!mine&&!result.stale&&<CompareGroupbuys key={applied+":"+page} items={result.data.items}/>}<div className="groupbuy-grid" ref={navigation.grid} tabIndex={-1} role="region" aria-label="공구 검색 결과">{result.data.items.map(item=><GroupbuyCard key={item.id} item={item} reload={result.reload}/>)}</div>{!result.loading&&!result.error&&!result.data.items.length&&<div className="state"><p>{params.get("q")||params.get("category")?"이 조건에 맞는 공구가 없습니다.":mine?"아직 공유한 공구가 없습니다.":"등록된 공구 정보가 없습니다."}</p><p>검색 조건을 바꾸거나 판매처에서 확인한 공구 정보를 공유해 주세요.</p><div className="actions"><Link to="/demands/new?post_type=demand">필요한 공구 수요 쓰기</Link><Link to="/groupbuys/new">첫 공구 정보 공유</Link></div></div>}{result.data.items.length>0&&<p className="hint" role="status" aria-live="polite">{result.data.total !== undefined && `전체 ${result.data.total}개 중 `}{page*GROUPBUYS_PER_PAGE+1}–{page*GROUPBUYS_PER_PAGE+result.data.items.length}개 표시 · 조회 {communityTime(result.data.queried_at)}</p>}<GroupbuyPages page={page} total={result.data.total} hasMore={result.data.has_more} disabled={result.loading||!!result.stale} change={navigation.go}/></>}{!mine&&page===0&&!params.get("q")&&!params.get("category")&&!params.get("status")&&!params.get("sort")&&<div className="home-discovery-highlights"><section className="ending-groupbuys" aria-labelledby="ending-groupbuys-title"><h2 id="ending-groupbuys-title">판매처에서 확인할 공구</h2><p className="hint">조건은 공유 시점 기준이에요. 판매처에서 다시 확인하세요.</p><ListFeedback {...result} retry={result.reload}/>{result.data&&!result.loading&&!result.error&&(result.data.items.length?<ul className="plain-list">{result.data.items.filter(item=>item.status==="active").slice(0,2).map(item=><EndingGroupbuyPreview key={item.id} item={item}/>)}</ul>:<p>현재 진행 중 공구가 없어요. <Link to="/demands/new?post_type=demand">필요한 공구 수요 쓰기</Link></p>)}</section><PopularDemands/></div>}</section>;
+  <ListFeedback {...result} retry={result.reload}/>{!mine && params.get("status")!=="ended" && result.data && (result.data.total ?? result.data.items.length)>1 && <CompareGroupbuys key={applied+(user?.id??"guest")} query={compareParams.toString()} identity={user?.id??"guest"}/>} {result.data&&<><div className="groupbuy-grid" ref={navigation.grid} tabIndex={-1} role="region" aria-label="공구 검색 결과">{result.data.items.map(item=><GroupbuyCard key={item.id} item={item} reload={result.reload}/>)}</div>{!result.loading&&!result.error&&!result.data.items.length&&<div className="state"><p>{params.get("q")||params.get("category")?"이 조건에 맞는 공구가 없습니다.":mine?"아직 공유한 공구가 없습니다.":"등록된 공구 정보가 없습니다."}</p><p>검색 조건을 바꾸거나 판매처에서 확인한 공구 정보를 공유해 주세요.</p><div className="actions"><Link to="/demands/new?post_type=demand">필요한 공구 수요 쓰기</Link><Link to="/groupbuys/new">첫 공구 정보 공유</Link></div></div>}{result.data.items.length>0&&<p className="hint" role="status" aria-live="polite">{result.data.total !== undefined && `전체 ${result.data.total}개 중 `}{page*GROUPBUYS_PER_PAGE+1}–{page*GROUPBUYS_PER_PAGE+result.data.items.length}개 표시 · 조회 {communityTime(result.data.queried_at)}</p>}<GroupbuyPages page={page} total={result.data.total} hasMore={result.data.has_more} disabled={result.loading||!!result.stale} change={navigation.go}/></>}{!mine&&page===0&&!params.get("q")&&!params.get("category")&&!params.get("status")&&!params.get("sort")&&<div className="home-discovery-highlights"><section className="ending-groupbuys" aria-labelledby="ending-groupbuys-title"><h2 id="ending-groupbuys-title">판매처에서 확인할 공구</h2><p className="hint">조건은 공유 시점 기준이에요. 판매처에서 다시 확인하세요.</p><ListFeedback {...result} retry={result.reload}/>{result.data&&!result.loading&&!result.error&&(result.data.items.length?<ul className="plain-list">{result.data.items.filter(item=>item.status==="active").slice(0,2).map(item=><EndingGroupbuyPreview key={item.id} item={item}/>)}</ul>:<p>현재 진행 중 공구가 없어요. <Link to="/demands/new?post_type=demand">필요한 공구 수요 쓰기</Link></p>)}</section><PopularDemands/></div>}</section>;
 }
 export function SavedGroupbuys() {
   const { user } = useAuth();
