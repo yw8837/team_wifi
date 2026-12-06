@@ -33,6 +33,9 @@
   "overrides": {
     "rimraf": {
       "glob": "^14.0.2"
+    },
+    "@capacitor/cli": {
+      "tar": "^8.1.3"
     }
   }
 }
