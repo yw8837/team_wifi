@@ -22,6 +22,11 @@ test('preview fetches only reviewed HTTPS product pages', () => {
 });
 
 test('preview accepts product CDN images and excludes logo or unsafe destinations', () => {
+  const doctor = 'https://www.doctornoah.net/shop_view?idx=545';
+  const image = 'https://cdn-optimized.imweb.me/upload/S202004066d9a49af51087/98cd1128bd2cb.png?w=750';
+  assert.equal(productImageUrl(image, doctor), image);
+  assert.equal(productImageUrl(image.replace('S202004066d9a49af51087', 'other'), doctor), null);
+  assert.equal(productImageUrl(image, 'https://poled.co.kr'), null);
   const pot = 'https://minkang1.celebrity.place/m/goods/content.asp?gc=1663&guid=783059';
   assert.ok(sellerPreviewUrl(pot));
   assert.equal(sellerPreviewUrl(pot + '&gc=1664'), null);

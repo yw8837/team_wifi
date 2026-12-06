@@ -49,7 +49,10 @@ export function productImageUrl(value, source) {
     if (new URL(source).hostname === 'minkang1.celebrity.place') {
       if (host !== 'minkang1.celebrity.place' || !/^\/data\/inflz\/goods\/[^/]+\/big\//.test(url.pathname)) return null;
     }
-    const trusted = SELLER_HOSTS.has(host) || host === 'aguardmall.com' || host === 'minkang1.celebrity.place' && new URL(source).hostname === host
+    const doctorNoahImage = host === 'cdn-optimized.imweb.me'
+      && new URL(source).hostname === 'www.doctornoah.net'
+      && /^\/upload\/S202004066d9a49af51087\/[a-zA-Z0-9_-]+\.(?:webp|png|jpe?g)$/i.test(url.pathname);
+    const trusted = doctorNoahImage || SELLER_HOSTS.has(host) || host === 'aguardmall.com' || host === 'minkang1.celebrity.place' && new URL(source).hostname === host
       || host === 'cdn.imweb.me' || host === 'cafe24img.poxo.com' || host === 'cafe24.poxo.com'
       || host === 'ecimg.cafe24img.com'
       || (host === 'img.srookpay.com' && url.pathname.startsWith('/data/goods/luxiai/'));
