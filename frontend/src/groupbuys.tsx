@@ -15,7 +15,7 @@ import type { Demand } from "./release-data";
 import "./groupbuys.css";
 import { GroupbuyShare } from "./groupbuy-share";
 import { GroupbuyComments } from "./groupbuy-comments";
-import { PackComparison } from "./pack-comparison";
+import { comparablePacks, PackComparison } from "./pack-comparison";
 import { PriceComparison } from "./price-comparison";
 import type { PriceReference } from "./price-comparison";
 
@@ -303,12 +303,21 @@ export async function loadComparisonOffers(path: string, readPage = readPublic<G
   return [...offers.values()].filter(item => item.status === "active" && !item.is_demo);
 }
 
-function CompareGroupbuys({query, identity}:{query:string; identity:string}) {
- const [open,setOpen]=useState(false);
- const [ids,setIds]=useState<[string,string]>(["",""]);
- const result=useCommunityResource<Groupbuy[]>(open ? "/release/groupbuys?"+query : null,identity,loadComparisonOffers);
- const offers=result.data ?? [];
- const selected=ids.map(id=>offers.find(item=>item.id===id));
+function CompareSellerLink({item}:{item:Groupbuy}) {
+ const exposure=useExposure(item.id,"groupbuy_list");
+ const url=item.status==="active" && !item.is_demo ? publicSellerUrl(item.seller_url) : null;
+ return url ? <a href={url} target="_blank" rel="noopener noreferrer" className="compare-seller-link"
+   aria-label={item.title+" · "+item.seller_name+"에서 옵션 확인 (새 탭)"} onClick={()=>void exposure.click("source")}>판매처 보기 ↗</a> : <span>주소 미확인</span>;
+}
+
+function OfferComparisonTable({offers}:{offers:[Groupbuy,Groupbuy]}) {
+ const [choices,setChoices]=useState(["",""]);
+ const options=offers.map(item=>comparablePacks(item.option_labels ?? []).flatMap(group=>
+   [...group.packs.values()].sort((a,b)=>a.count-b.count).map(pack=>({
+     label:group.name+" "+pack.count+group.unit, unit:group.unit, ...pack
+   }))));
+ const picked=options.map((list,i)=>list.find(option=>option.label===choices[i]));
+ const selected=offers.map((item,i)=>picked[i] ? {...item,price:picked[i]!.price,unit:picked[i]!.label} : item);
  const rows=[
   ["판매처",(item:Groupbuy)=>item.seller_name],
   ["표시 가격",(item:Groupbuy)=>item.price===null?"판매처 확인":money(item.price)],
@@ -317,6 +326,27 @@ function CompareGroupbuys({query, identity}:{query:string; identity:string}) {
   ["기본 배송비 포함",(item:Groupbuy)=>{const total=baseDeliveryTotal(item);return total==null?null:money(total);}],
   ["마감",deadlineLabel],
  ] as const;
+ return <table><caption>선택한 두 공구의 판매 조건</caption>
+   <thead><tr><th scope="col">항목</th>{selected.map(item=><th scope="col" key={item!.id}><Link to={route(item!.id)}>{item!.title}</Link></th>)}</tr></thead>
+   <tbody>{options.some(list=>list.length>0)&&<tr><th scope="row">비교할 옵션</th>{offers.map((item,i)=><td key={item.id}>{options[i].length ?
+    <select className="compare-pack" aria-label={item.title+" 비교할 옵션"} value={picked[i]?.label ?? ""} onChange={e=>{const value=e.target.value;setChoices(old=>old.map((v,n)=>n===i?value:v));}}>
+      <option value="">기본 구성</option>{options[i].map(option=><option key={option.label} value={option.label}>{option.label}</option>)}</select> : "기본 구성"}</td>)}</tr>}
+   {picked.some(Boolean)&&<tr><th scope="row">단가</th>{picked.map((option,i)=><td key={offers[i].id}>{option ? money(Math.round(option.price/option.count))+" / "+option.unit : "—"}</td>)}</tr>}
+   {rows.map(([label, format]) => {
+     const values = selected.map(item => format(item!));
+     if (values.every(value => value == null)) return null;
+     return <tr key={label}><th scope="row">{label}</th>{values.map((value, i) =>
+       <td key={selected[i]!.id}>{value ?? "미확인"}</td>)}</tr>;
+   })}<tr><th scope="row">출처 확인</th>{offers.map(item=><td key={item.id}>{communityTime(item.source_checked_at)}</td>)}</tr>
+   <tr><th scope="row">구매처</th>{offers.map(item=><td key={item.id}><CompareSellerLink item={item}/></td>)}</tr></tbody></table>;
+}
+
+function CompareGroupbuys({query, identity}:{query:string; identity:string}) {
+ const [open,setOpen]=useState(false);
+ const [ids,setIds]=useState<[string,string]>(["",""]);
+ const result=useCommunityResource<Groupbuy[]>(open ? "/release/groupbuys?"+query : null,identity,loadComparisonOffers);
+ const offers=result.data ?? [];
+ const selected=ids.map(id=>offers.find(item=>item.id===id));
  return <details className="groupbuy-comparison" onToggle={event=>setOpen(event.currentTarget.open)}><summary>공구 두 개 비교하기</summary>
   <ListFeedback {...result} retry={result.reload}/>
   {open && !result.loading && !result.error && (offers.length < 2 ? <p>이 조건에서 비교할 진행 중 공구가 두 개 미만입니다.</p> : <>
@@ -325,15 +355,8 @@ function CompareGroupbuys({query, identity}:{query:string; identity:string}) {
    <select value={selected[index]?.id||""} onChange={event=>{const value=event.target.value;setIds(old=>index===0?[value,old[1]]:[old[0],value]);}}>
     <option value="">선택하세요</option>{offers.filter(item=>item.id!==selected[1-index]?.id).map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
    </select></label>)}</div>
-  {selected[0]&&selected[1]&&<p className="hint">{selected[0].seller_name === selected[1].seller_name ? "두 공구의 판매처가 같습니다. " : ""}표시 구성 1개 기준입니다. 옵션 추가금과 지역별 추가 배송비는 판매처에서 확인하세요.</p>}
-  {selected[0]&&selected[1]&&<table><caption>선택한 두 공구의 판매 조건</caption>
-   <thead><tr><th scope="col">항목</th>{selected.map(item=><th scope="col" key={item!.id}><Link to={route(item!.id)}>{item!.title}</Link></th>)}</tr></thead>
-   <tbody>{rows.map(([label, format]) => {
-     const values = selected.map(item => format(item!));
-     if (values.every(value => value == null)) return null;
-     return <tr key={label}><th scope="row">{label}</th>{values.map((value, i) =>
-       <td key={selected[i]!.id}>{value ?? "미확인"}</td>)}</tr>;
-   })}</tbody></table>}
+  {selected[0]&&selected[1]&&<p className="hint">{selected[0].seller_name === selected[1].seller_name ? "두 공구의 판매처가 같습니다. " : ""}구성 한 묶음 기준입니다. 주문·결제는 각 판매처에서 진행하며 지역별 추가 배송비가 있을 수 있어요.</p>}
+  {selected[0]&&selected[1]&&<OfferComparisonTable key={JSON.stringify(ids)} offers={[selected[0],selected[1]]}/>}
  </>)}
  </details>;
 }
