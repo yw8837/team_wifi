@@ -233,3 +233,10 @@ button.groupbuy-heart[aria-pressed="true"] { background: #fff1ef; color: #9f3128
   .groupbuy-card .groupbuy-quick-facts { margin:6px 0; }
   .groupbuy-card .groupbuy-preview { margin:0; }
 }
+
+.pack-comparison { margin: 20px 0; }
+.pack-comparison table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pack-comparison caption { text-align: left; font-weight: 700; padding: 8px 0; }
+.pack-comparison th, .pack-comparison td { text-align: right; padding: 8px; border-bottom: 1px solid var(--line); }
+.pack-comparison th:first-child { text-align: left; }
+.pack-comparison thead { color: var(--muted); }
