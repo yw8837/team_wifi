@@ -87,6 +87,18 @@ function shippingLabel(item: Groupbuy): string | null {
   return condition?.slice("배송비 ".length) ?? null;
 }
 
+export function baseDeliveryTotal(item: Pick<Groupbuy, "price" | "shipping_fee" | "order_minimum" | "order_step" | "fulfillment_notes">): number | null {
+  if (item.price == null || (item.order_minimum ?? 1) > 1 || (item.order_step ?? 1) > 1) return null;
+  const conditions = (item.fulfillment_notes ?? []).filter(note => /^배송비 [\d,]+원 · [\d,]+원 이상 구매 시 무료$/.test(note));
+  if (conditions.length > 1) return null;
+  if (conditions.length === 1) {
+    const [fee, threshold] = conditions[0].match(/[\d,]+/g)!.map(amount => Number(amount.replaceAll(",", "")));
+    if (item.shipping_fee != null && item.shipping_fee !== fee) return null;
+    return item.price + (item.price >= threshold ? 0 : fee);
+  }
+  return item.shipping_fee == null ? null : item.price + item.shipping_fee;
+}
+
 function deadlineLabel(item: Groupbuy): string | null {
   if (item.expires_at && Number.isFinite(Date.parse(item.expires_at))) return communityTime(item.expires_at);
   if (item.source_type !== "seller_page") return null;
@@ -183,6 +195,7 @@ export function GroupbuyCard({ item, reload }: { item: Groupbuy; reload?: () => 
 }
 
 function GroupbuyOverview({ item }: { item: Groupbuy }) {
+  const deliveryTotal = baseDeliveryTotal(item);
   const sellerUrl = !item.is_demo && item.status === "active" ? publicSellerUrl(item.seller_url) : null;
   return (
     <section className="groupbuy-overview" aria-label="공구 핵심 조건">
@@ -192,6 +205,7 @@ function GroupbuyOverview({ item }: { item: Groupbuy }) {
         <strong>{item.price === null ? "가격 확인 필요" : money(item.price)}</strong>
         {item.unit && <span>{item.unit}</span>}
         <p>{item.seller_name}</p>
+        {deliveryTotal != null && <small>기본 배송비 포함 {money(deliveryTotal)} · 표시 구성 1개 기준</small>}
       </div>
       <div>
         <GroupbuyQuickFacts item={item}/>
@@ -282,6 +296,7 @@ function CompareGroupbuys({items}:{items:Groupbuy[]}) {
   ["표시 가격",(item:Groupbuy)=>item.price===null?"판매처 확인":money(item.price)],
   ["구성·단위",(item:Groupbuy)=>item.unit||item.option_labels?.join(" · ")||"판매처 확인"],
   ["배송비",shippingLabel],
+  ["기본 배송비 포함",(item:Groupbuy)=>{const total=baseDeliveryTotal(item);return total==null?null:money(total);}],
   ["마감",deadlineLabel],
  ] as const;
  return <details className="groupbuy-comparison"><summary>공구 두 개 비교하기</summary>
@@ -290,6 +305,7 @@ function CompareGroupbuys({items}:{items:Groupbuy[]}) {
    <select value={selected[index]?.id||""} onChange={event=>{const value=event.target.value;setIds(old=>index===0?[value,old[1]]:[old[0],value]);}}>
     <option value="">선택하세요</option>{offers.filter(item=>item.id!==selected[1-index]?.id).map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
    </select></label>)}</div>
+  {selected[0]&&selected[1]&&<p className="hint">{selected[0].seller_name === selected[1].seller_name ? "두 공구의 판매처가 같습니다. " : ""}표시 구성 1개 기준입니다. 옵션 추가금과 지역별 추가 배송비는 판매처에서 확인하세요.</p>}
   {selected[0]&&selected[1]&&<table><caption>선택한 두 공구의 판매 조건</caption>
    <thead><tr><th scope="col">항목</th>{selected.map(item=><th scope="col" key={item!.id}><Link to={route(item!.id)}>{item!.title}</Link></th>)}</tr></thead>
    <tbody>{rows.map(([label, format]) => {
